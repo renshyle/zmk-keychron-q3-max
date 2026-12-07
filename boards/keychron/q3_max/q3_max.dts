@@ -137,6 +137,7 @@ zephyr_udc0: &usbotg_fs {
         cas = <16>;
         cbs = <12>;
         sdb-gpios = <&gpiob 7 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+        current-tunes = <0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34>;
     };
 
     rgb_matrix1: snled27351@1 {
@@ -147,6 +148,7 @@ zephyr_udc0: &usbotg_fs {
         cas = <16>;
         cbs = <12>;
         sdb-gpios = <&gpiob 7 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+        current-tunes = <0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34>;
     };
 };
 

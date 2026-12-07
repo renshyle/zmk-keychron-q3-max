@@ -53,6 +53,7 @@ struct snled2735x_config {
     struct gpio_dt_spec sdb;
     int cas;
     int cbs;
+    const uint8_t *current_tunes;
 };
 
 static int snled2735x_write_register(const struct device *dev,
@@ -128,6 +129,15 @@ static int snled2735x_spi_init(const struct device *dev)
         return err;
     }
 
+    // Setup the current tune register
+    for (int b = 0; b < config->cbs; b++) {
+        err = snled2735x_write_register(dev, REG_LED_TUNE, b, config->current_tunes[b]);
+
+        if (err) {
+            return err;
+        }
+    }
+
     for (int b = 0; b < config->cbs; b++) {
         for (int i = 0; i < REG_LED_CONTROL_CB_WIDTH; i++) {
             err = snled2735x_write_register(
@@ -160,6 +170,7 @@ static int snled2735x_spi_init(const struct device *dev)
         .sdb = GPIO_DT_SPEC_INST_GET_BY_IDX(idx, sdb_gpios, 0),                \
         .cbs = DT_INST_PROP(idx, cbs),                                         \
         .cas = DT_INST_PROP(idx, cas),                                         \
+        .current_tunes = (const uint8_t[]) DT_INST_PROP(idx, current_tunes),   \
     };                                                                         \
                                                                                \
     DEVICE_DT_INST_DEFINE(idx, snled2735x_spi_init, NULL, NULL,                \
