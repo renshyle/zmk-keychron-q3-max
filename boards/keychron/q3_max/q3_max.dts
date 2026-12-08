@@ -2,6 +2,7 @@
 #include <st/f4/stm32f401Xc.dtsi>
 #include <st/f4/stm32f401c(b-c)ux-pinctrl.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <dt-bindings/zmk/hid_indicators.h>
 #include <dt-bindings/zmk/matrix_transform.h>
 
 #define CBxCAy(x, y) x y
@@ -117,6 +118,16 @@
         steps = <80>;
         status = "okay";
     };
+
+    indicators {
+        compatible = "zmk,indicator-leds";
+
+        caps_lock_indicator: caps_lock {
+            indicator = <HID_INDICATOR_CAPS_LOCK>;
+            leds = <&caps_lock_led &a_led>;
+            active-brightness = <255>;
+        };
+    };
 };
 
 zephyr_udc0: &usbotg_fs {
@@ -153,6 +164,9 @@ zephyr_udc0: &usbotg_fs {
         sdb-gpios = <&gpiob 7 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
         current-tunes = <0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34 0x34>;
         leds = <CBxCAy(1, 15) CBxCAy(3, 15) CBxCAy(2, 15)>, <CBxCAy(1, 14) CBxCAy(3, 14) CBxCAy(2, 14)>;
+
+        caps_lock_led: caps_lock_led { };
+        a_led: a_led { };
     };
 };
 
