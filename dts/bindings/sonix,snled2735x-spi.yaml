@@ -28,3 +28,10 @@ properties:
       The current tune for each CBx channel. If set to 0, output current is 0 mA for the CBx channel.
       If set to 1-3, constant source current is 0.47 ma. Otherwise the constant source current is
       [value * 0.157 mA].
+  leds:
+    type: array
+    required: true
+    description: |
+      An array of logical LEDs controlled by this SNLED2735x controller. A logical LED is one that
+      is exposed to the rest of the system as one LED with possibly multiple colors. This array also
+      defines which CAx-CBx combinations are valid LEDs. The channels are one-indexed.

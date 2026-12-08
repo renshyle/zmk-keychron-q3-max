@@ -6,3 +6,4 @@ BreakBeforeBraces: Custom
 BraceWrapping:
   AfterFunction: true
 SpaceAfterCStyleCast: true
+ForEachMacros: [FOR_COLOR_CHANNELS]

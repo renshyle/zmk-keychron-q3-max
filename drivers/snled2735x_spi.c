@@ -1,11 +1,16 @@
 #define DT_DRV_COMPAT sonix_snled2735x_spi
 
+#include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/led.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/sys/util.h>
+
+LOG_MODULE_REGISTER(snled2735x);
 
 #define WAKEUP_TIME K_USEC(128)
 
@@ -21,6 +26,9 @@
 #define REG_LED_SHORT_CB_WIDTH 2
 #define REG_PWM_CB_WIDTH 16
 #define REG_LED_TUNE_CB_WIDTH 1
+
+#define MAX_CBS 12
+#define MAX_CAS 16
 
 #define REG_LED_CONTROL_ADDR 0
 #define REG_LED_OPEN_ADDR 0x18
@@ -48,12 +56,21 @@ enum snled2735x_register {
     REG_LED_TUNE = PAGE4 | REG_LED_TUNE_ADDR,
 };
 
+struct snled2735x_led {
+    struct {
+        uint8_t cb;
+        uint8_t ca;
+    } colors[3];
+};
+
 struct snled2735x_config {
     struct spi_dt_spec bus;
     struct gpio_dt_spec sdb;
     int cas;
     int cbs;
     const uint8_t *current_tunes;
+    const struct snled2735x_led *leds;
+    int num_leds;
 };
 
 static int snled2735x_write_register(const struct device *dev,
@@ -76,7 +93,7 @@ static int snled2735x_write_register(const struct device *dev,
     err = spi_write_dt(&config->bus, &buf_set);
 
     if (err) {
-        printk("failed to write to snled2735x register\n");
+        LOG_ERR("failed to write to snled2735x register\n");
         return err;
     }
 
@@ -131,17 +148,49 @@ static int snled2735x_spi_init(const struct device *dev)
 
     // Setup the current tune register
     for (int b = 0; b < config->cbs; b++) {
-        err = snled2735x_write_register(dev, REG_LED_TUNE, b, config->current_tunes[b]);
+        err = snled2735x_write_register(dev, REG_LED_TUNE, b,
+                                        config->current_tunes[b]);
 
         if (err) {
             return err;
         }
     }
 
-    for (int b = 0; b < config->cbs; b++) {
-        for (int i = 0; i < REG_LED_CONTROL_CB_WIDTH; i++) {
-            err = snled2735x_write_register(
-                dev, REG_LED_CONTROL, b * REG_LED_CONTROL_CB_WIDTH + i, 0xff);
+    // A cached version of the LED control registers
+    uint8_t led_control[REG_LED_CONTROL_CB_WIDTH * MAX_CBS] = {0};
+
+    // Figure out which LEDs need to be enabled
+    for (int i = 0; i < config->num_leds; i++) {
+        const struct snled2735x_led *led = &config->leds[i];
+
+        for (int i = 0; i < 3; i++) {
+            uint8_t b = led->colors[i].cb - 1;
+            uint8_t a = led->colors[i].ca - 1;
+            uint8_t idx = b * REG_LED_CONTROL_CB_WIDTH + a / 8;
+
+            led_control[idx] |= 1 << (a % 8);
+        }
+    }
+
+    // Let there be light
+    for (int i = 0; i < REG_LED_CONTROL_CB_WIDTH * MAX_CBS; i++) {
+
+        err =
+            snled2735x_write_register(dev, REG_LED_CONTROL, i, led_control[i]);
+
+        if (err) {
+            return err;
+        }
+    }
+
+    // Initialize the LEDs to off
+    for (int i = 0; i < config->num_leds; i++) {
+        const struct snled2735x_led *led = &config->leds[i];
+
+        for (int i = 0; i < 3; i++) {
+            uint8_t b = led->colors[i].cb - 1;
+            uint8_t a = led->colors[i].ca - 1;
+            err = snled2735x_set_led_pwm(dev, b, a, 0);
 
             if (err) {
                 return err;
@@ -149,19 +198,38 @@ static int snled2735x_spi_init(const struct device *dev)
         }
     }
 
-    uint32_t x = (uint32_t) dev;
-    for (int b = 0; b < config->cbs; b++) {
-        for (int a = 0; a < config->cas; a++) {
-            // xorshift for quick n easy randomness
-            x ^= x << 13;
-            x ^= x >> 17;
-            x ^= x << 5;
-            err = snled2735x_set_led_pwm(dev, b, a, x & 0xff);
+    return 0;
+}
+
+static int snled_set_brightness(const struct device *dev, uint32_t led_idx,
+                                uint8_t value)
+{
+    const struct snled2735x_config *config = dev->config;
+
+    const struct snled2735x_led *led = &config->leds[led_idx];
+
+    for (int i = 0; i < 3; i++) {
+        uint8_t b = led->colors[i].cb - 1;
+        uint8_t a = led->colors[i].ca - 1;
+        int err = snled2735x_set_led_pwm(dev, b, a, value);
+
+        if (err) {
+            return err;
         }
     }
 
     return 0;
 }
+
+static int snled_led_on(const struct device *dev, uint32_t led) { return 0; }
+
+static int snled_led_off(const struct device *dev, uint32_t led) { return 0; }
+
+static DEVICE_API(led, led_snled2735x_api) = {
+    .on = snled_led_on,
+    .off = snled_led_off,
+    .set_brightness = snled_set_brightness,
+};
 
 #define SNLED2735X_DEVICE(idx)                                                 \
     static const struct snled2735x_config snled2735x_##idx##_config = {        \
@@ -171,10 +239,24 @@ static int snled2735x_spi_init(const struct device *dev)
         .cbs = DT_INST_PROP(idx, cbs),                                         \
         .cas = DT_INST_PROP(idx, cas),                                         \
         .current_tunes = (const uint8_t[]) DT_INST_PROP(idx, current_tunes),   \
+        .leds =                                                                \
+            (const struct snled2735x_led *) (const uint8_t[]) DT_INST_PROP(    \
+                idx, leds),                                                    \
+        .num_leds =                                                            \
+            DT_INST_PROP_LEN(idx, leds) / sizeof(struct snled2735x_led),       \
     };                                                                         \
+                                                                               \
+    BUILD_ASSERT(DT_INST_PROP(idx, cbs) <= MAX_CBS,                            \
+                 "the driver supports a max of 16 CBs");                       \
+    BUILD_ASSERT(DT_INST_PROP(idx, cas) <= MAX_CAS,                            \
+                 "the driver supports a max of 12 CAs");                       \
+    BUILD_ASSERT(                                                              \
+        DT_INST_PROP_LEN(idx, current_tunes) == DT_INST_PROP(idx, cbs),        \
+        "current-tunes must contain exactly one element for each CB channel"); \
                                                                                \
     DEVICE_DT_INST_DEFINE(idx, snled2735x_spi_init, NULL, NULL,                \
                           &snled2735x_##idx##_config, POST_KERNEL,             \
-                          90 /* CONFIG_LED_STRIP_INIT_PRIORITY */, NULL);
+                          90 /* CONFIG_LED_STRIP_INIT_PRIORITY */,             \
+                          &led_snled2735x_api);
 
 DT_INST_FOREACH_STATUS_OKAY(SNLED2735X_DEVICE)
